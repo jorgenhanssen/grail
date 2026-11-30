@@ -1,3 +1,4 @@
+use borsh::{BorshDeserialize, BorshSerialize};
 use candle_core::Result;
 use candle_nn::Linear;
 
@@ -8,6 +9,7 @@ use super::simd::{SIMD_BATCH_SIZE, SIMD_WIDTH_F32, simd_dot_product, simd_dot_pr
 /// Uses SIMD-accelerated dot products and pre-flattened weight storage.
 /// Unlike the embedding layer, this is not quantized since the hidden layers
 /// are small enough that f32 performance is acceptable.
+#[derive(BorshSerialize, BorshDeserialize)]
 pub struct LinearLayer {
     weights: Box<[f32]>,
     biases: Box<[f32]>,

@@ -1,3 +1,4 @@
+use borsh::{BorshDeserialize, BorshSerialize};
 use candle_core::Result;
 use candle_nn::Linear;
 use cozy_chess::{Board, Color};
@@ -83,6 +84,7 @@ impl Bucket {
 }
 
 /// Shared first-layer weights, stored by feature with a scale per neuron.
+#[derive(BorshSerialize, BorshDeserialize)]
 pub struct AccumulatorWeights {
     // [feature_idx][embedding_idx]
     weights: Box<[i8]>,

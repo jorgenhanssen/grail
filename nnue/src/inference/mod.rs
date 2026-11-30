@@ -2,6 +2,10 @@ mod accumulator;
 mod linear;
 mod simd;
 
+use std::io;
+use std::path::Path;
+
+use borsh::{BorshDeserialize, BorshSerialize};
 use candle_core::{DType, Device, Result};
 use candle_nn::VarBuilder;
 use cozy_chess::Board;
@@ -14,12 +18,13 @@ use accumulator::AccumulatorWeights;
 use linear::LinearLayer;
 use simd::{simd_add, simd_relu};
 
-pub struct Network {
+#[derive(BorshSerialize, BorshDeserialize)]
+pub struct InferenceNetwork {
     accumulator_weights: AccumulatorWeights,
-    buckets: Box<[OutputStack]>,
+    buckets: Vec<OutputStack>,
 }
 
-impl Network {
+impl InferenceNetwork {
     pub fn from_safetensors(bytes: &[u8]) -> Result<Self> {
         let vb = VarBuilder::from_slice_safetensors(bytes, DType::F32, &Device::Cpu)?;
         let model = model::Network::new(&vb)?;
@@ -27,13 +32,20 @@ impl Network {
             .buckets
             .iter()
             .map(OutputStack::from_model)
-            .collect::<Result<Vec<_>>>()?
-            .into_boxed_slice();
+            .collect::<Result<_>>()?;
 
         Ok(Self {
             accumulator_weights: AccumulatorWeights::from_model(&model.embedding)?,
             buckets,
         })
+    }
+
+    pub fn from_quantized(bytes: &[u8]) -> io::Result<Self> {
+        borsh::from_slice(bytes)
+    }
+
+    pub fn write_quantized(&self, path: &Path) -> io::Result<()> {
+        std::fs::write(path, borsh::to_vec(self)?)
     }
 
     pub fn new_accumulator(&self) -> Accumulator {
@@ -54,6 +66,7 @@ impl Network {
 }
 
 /// Hidden layers and output head for a single game phase.
+#[derive(BorshSerialize, BorshDeserialize)]
 struct OutputStack {
     hidden1: LinearLayer,
     hidden2: LinearLayer,
