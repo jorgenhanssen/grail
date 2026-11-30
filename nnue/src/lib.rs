@@ -5,6 +5,6 @@ mod kernels;
 pub mod network;
 
 pub use evaluator::Evaluator;
-pub use inference::Network as InferenceNetwork;
+pub use inference::InferenceNetwork;
 
 pub const MODEL_PATH: &str = "nnue/model.safetensors";

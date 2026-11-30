@@ -19,12 +19,12 @@ use linear::LinearLayer;
 use simd::{simd_add, simd_relu};
 
 #[derive(BorshSerialize, BorshDeserialize)]
-pub struct Network {
+pub struct InferenceNetwork {
     accumulator_weights: AccumulatorWeights,
     buckets: Vec<OutputStack>,
 }
 
-impl Network {
+impl InferenceNetwork {
     pub fn from_safetensors(bytes: &[u8]) -> Result<Self> {
         let vb = VarBuilder::from_slice_safetensors(bytes, DType::F32, &Device::Cpu)?;
         let model = model::Network::new(&vb)?;

@@ -2,24 +2,24 @@ use std::sync::Arc;
 
 use utils::{Node, flip_eval_perspective, refine_static_eval};
 
-use crate::inference::{Accumulator, Network};
+use crate::inference::{Accumulator, InferenceNetwork};
 
 #[derive(Clone)]
 pub struct Evaluator {
-    network: Arc<Network>,
+    network: Arc<InferenceNetwork>,
     accumulator: Accumulator,
 }
 
 impl Evaluator {
     pub fn from_safetensors(bytes: &[u8]) -> candle_core::Result<Self> {
-        Ok(Self::new(Network::from_safetensors(bytes)?))
+        Ok(Self::new(InferenceNetwork::from_safetensors(bytes)?))
     }
 
     pub fn from_quantized(bytes: &[u8]) -> std::io::Result<Self> {
-        Ok(Self::new(Network::from_quantized(bytes)?))
+        Ok(Self::new(InferenceNetwork::from_quantized(bytes)?))
     }
 
-    fn new(network: Network) -> Self {
+    fn new(network: InferenceNetwork) -> Self {
         Self {
             accumulator: network.new_accumulator(),
             network: Arc::new(network),
