@@ -11,6 +11,7 @@ repository = { workspace = true }
 utils = { path = "../utils" }
 
 cozy-chess = { workspace = true }
+borsh = { version = "1", features = ["derive"] }
 log = { workspace = true }
 smallvec = { workspace = true }
 candle-core = { workspace = true }

@@ -12,13 +12,18 @@ pub struct Evaluator {
 
 impl Evaluator {
     pub fn from_safetensors(bytes: &[u8]) -> candle_core::Result<Self> {
-        let network = Arc::new(Network::from_safetensors(bytes)?);
-        let accumulator = network.new_accumulator();
+        Ok(Self::new(Network::from_safetensors(bytes)?))
+    }
 
-        Ok(Self {
-            network,
-            accumulator,
-        })
+    pub fn from_quantized(bytes: &[u8]) -> std::io::Result<Self> {
+        Ok(Self::new(Network::from_quantized(bytes)?))
+    }
+
+    fn new(network: Network) -> Self {
+        Self {
+            accumulator: network.new_accumulator(),
+            network: Arc::new(network),
+        }
     }
 
     /// Runs the NNUE forward pass and returns the score from white's perspective.

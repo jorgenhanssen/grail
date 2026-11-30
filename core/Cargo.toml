@@ -16,5 +16,8 @@ uci = { path = "../uci" }
 ahash = { workspace = true }
 cozy-chess = { workspace = true }
 
+[build-dependencies]
+nnue = { path = "../nnue" }
+
 [lints]
 workspace = true
