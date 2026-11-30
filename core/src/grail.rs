@@ -8,7 +8,7 @@ use uci::{Decoder, UciConnection, UciInput, UciOutput, list_uci_options, set_uci
 
 use crate::worker::{EngineCommand, EngineWorker};
 
-static NNUE_BYTES: &[u8] = include_bytes!("../../nnue/model.safetensors");
+static NNUE_BYTES: &[u8] = include_bytes!(env!("EMBEDDED_NNUE_PATH"));
 
 const ENGINE_NAME: &str = "Grail";
 const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -37,7 +37,7 @@ impl Grail {
         let config = EngineConfig::default();
         let engine = Engine::new(
             &config,
-            nnue::Evaluator::from_safetensors(NNUE_BYTES).expect("Failed to load embedded NNUE"),
+            nnue::Evaluator::from_quantized(NNUE_BYTES).expect("Failed to load embedded NNUE"),
         );
 
         let worker = EngineWorker::new(engine, cmd_rx, uci_tx.clone());

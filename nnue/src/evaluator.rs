@@ -2,23 +2,28 @@ use std::sync::Arc;
 
 use utils::{Node, flip_eval_perspective, refine_static_eval};
 
-use crate::inference::{Accumulator, Network};
+use crate::inference::{Accumulator, InferenceNetwork};
 
 #[derive(Clone)]
 pub struct Evaluator {
-    network: Arc<Network>,
+    network: Arc<InferenceNetwork>,
     accumulator: Accumulator,
 }
 
 impl Evaluator {
     pub fn from_safetensors(bytes: &[u8]) -> candle_core::Result<Self> {
-        let network = Arc::new(Network::from_safetensors(bytes)?);
-        let accumulator = network.new_accumulator();
+        Ok(Self::new(InferenceNetwork::from_safetensors(bytes)?))
+    }
 
-        Ok(Self {
-            network,
-            accumulator,
-        })
+    pub fn from_quantized(bytes: &[u8]) -> std::io::Result<Self> {
+        Ok(Self::new(InferenceNetwork::from_quantized(bytes)?))
+    }
+
+    fn new(network: InferenceNetwork) -> Self {
+        Self {
+            accumulator: network.new_accumulator(),
+            network: Arc::new(network),
+        }
     }
 
     /// Runs the NNUE forward pass and returns the score from white's perspective.

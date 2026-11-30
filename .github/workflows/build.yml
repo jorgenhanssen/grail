@@ -73,6 +73,7 @@ jobs:
       - name: Build release binary
         env:
           RUSTFLAGS: -C target-cpu=${{ matrix.cpu }}
+          CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_OPT_LEVEL: ${{ matrix.rust_target == 'aarch64-unknown-linux-musl' && '3' || '0' }}
         run: cargo build --release --target ${{ matrix.rust_target }} -p grail --bin grail
 
       # Rename binary to include CPU info
