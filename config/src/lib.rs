@@ -113,8 +113,12 @@ pub struct EngineConfig {
     pub singular_min_depth: u8,
     pub singular_depth_margin: u8,
     pub singular_beta_margin: i16,
-    pub double_extension_margin: i16,
-    pub double_extension_overshoot_penalty: i16,
+    pub singular_extension_base: u16,
+    pub singular_extension_max: u16,
+    // Midpoints are measured in centipawns below singular beta.
+    pub singular_extension_quiet_midpoint: u16,
+    pub singular_extension_capture_midpoint: u16,
+    pub singular_extension_half_weight: u16,
     pub negative_extension: i32,
 
     pub correction_history_max_correction: i32,
@@ -244,8 +248,11 @@ impl Default for EngineConfig {
             singular_min_depth: 6,
             singular_depth_margin: 3,
             singular_beta_margin: 200,
-            double_extension_margin: 50,
-            double_extension_overshoot_penalty: 2,
+            singular_extension_base: 100,
+            singular_extension_max: 300,
+            singular_extension_quiet_midpoint: 150,
+            singular_extension_capture_midpoint: 150,
+            singular_extension_half_weight: 500,
             negative_extension: 1024,
 
             correction_history_max_correction: 1024,
