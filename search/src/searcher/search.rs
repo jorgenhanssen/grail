@@ -79,7 +79,6 @@ impl Searcher {
             }
 
             self.multi_pv.reset_excluded();
-            self.root_depth = depth;
 
             for pv_index in 0..pv_count {
                 let (pv, failures) = self.search_pv(&root, depth, pv_index);
@@ -170,6 +169,7 @@ impl Searcher {
     /// Aspiration window search for a single PV line.
     /// Returns the PV (if any) and the number of aspiration failures.
     fn search_pv(&mut self, root: &Node, depth: u8, pv_index: usize) -> (Option<PvLine>, u32) {
+        self.root_depth = depth;
         self.multi_pv.begin_pv_search(pv_index, depth);
 
         let mut retries = 0;
@@ -587,10 +587,10 @@ impl Searcher {
         );
 
         let extension = self.get_extension(node, &m, moved_piece, is_capture) + extra_extension;
-        let extended_depth = (depth as i32 + extension.round()).clamp(0, u8::MAX as i32) as u8;
+        let extended_depth = (depth as i32 + extension.round()).clamp(0, MAX_DEPTH as i32) as u8;
 
         let adjustment = (extension - reduction).round();
-        let mut search_depth = (depth as i32 + adjustment).clamp(0, u8::MAX as i32) as u8;
+        let mut search_depth = (depth as i32 + adjustment).clamp(0, MAX_DEPTH as i32) as u8;
 
         if self.try_futility_prune(
             search_depth,

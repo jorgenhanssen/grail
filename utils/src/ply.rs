@@ -14,6 +14,11 @@ impl FracPly {
         Self(plies * Self::ONE)
     }
 
+    /// Convert hundredths of a ply to fixed-point units.
+    pub fn from_centiplies(centiplies: i32) -> Self {
+        Self(centiplies * Self::ONE / 100)
+    }
+
     /// Nearest whole ply
     pub const fn round(self) -> i32 {
         let value = self.0 as i64;
