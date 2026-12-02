@@ -2,11 +2,6 @@
 
 use cozy_chess::Move;
 
-// Thresholds for time adjustment decisions
-pub const SCORE_DROP_THRESHOLD: i16 = 50;
-pub const MIN_DEPTH_FOR_ADJUSTMENTS: u8 = 6;
-pub const EASY_MOVE_THRESHOLD: f64 = 0.6;
-
 /// Tracks search iterations to detect patterns like stable best moves or score drops.
 /// Used to dynamically adjust time allocation during search.
 #[derive(Debug, Clone)]
@@ -42,7 +37,7 @@ impl TimeControlStats {
     }
 
     /// Returns true if the best move has been stable across recent iterations.
-    pub fn best_move_is_stable(&self) -> bool {
+    pub fn best_move_is_stable(&self, threshold_percent: u16) -> bool {
         if self.best_moves.len() < 4 {
             return false;
         }
@@ -55,7 +50,7 @@ impl TimeControlStats {
             .filter(|&mv| mv == first_move && mv.is_some())
             .count();
 
-        (same_move_count as f64) / (recent_moves.len() as f64) >= EASY_MOVE_THRESHOLD
+        (same_move_count as f64) / (recent_moves.len() as f64) >= threshold_percent as f64 / 100.0
     }
 
     /// Returns true if the best move changed in the last iteration.
@@ -69,7 +64,7 @@ impl TimeControlStats {
     }
 
     /// Returns true if the score dropped significantly in the last iteration.
-    pub fn has_score_drop(&self) -> bool {
+    pub fn has_score_drop(&self, threshold: i16) -> bool {
         let iterations = self.scores.len();
         if iterations < 2 {
             return false;
@@ -78,6 +73,6 @@ impl TimeControlStats {
         let prev = self.scores[iterations - 2];
         let curr = self.scores[iterations - 1];
 
-        prev.saturating_sub(curr) >= SCORE_DROP_THRESHOLD
+        prev.saturating_sub(curr) >= threshold
     }
 }

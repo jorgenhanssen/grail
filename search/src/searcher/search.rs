@@ -49,6 +49,7 @@ impl Searcher {
             &self.board,
             self.config.move_overhead as u64,
             self.handle.clock(),
+            &self.config,
         );
 
         // Oh boy...
@@ -70,7 +71,10 @@ impl Searcher {
         while !self.handle.is_stopped() && depth < MAX_DEPTH as u8 {
             self.time_control.on_iteration_start();
 
-            if !self.time_control.should_continue_to_next_depth(depth) {
+            if !self
+                .time_control
+                .should_continue_to_next_depth(depth, self.config.time_iteration_estimate_percent)
+            {
                 break;
             }
 
@@ -105,6 +109,7 @@ impl Searcher {
                     pv.score,
                     pv.best_move(),
                     self.config.multi_pv,
+                    &self.config,
                 );
             }
 

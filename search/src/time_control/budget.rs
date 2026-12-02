@@ -1,26 +1,13 @@
+use config::EngineConfig;
 use cozy_chess::{Board, Color};
 
 use uci::commands::GoParams;
 use utils::only_move;
 
-use super::stats::{MIN_DEPTH_FOR_ADJUSTMENTS, TimeControlStats};
+use super::stats::TimeControlStats;
 
-const MOVE_MARGIN_START: u64 = 20;
-const MOVE_MARGIN_END: u64 = 10;
-const INCREMENT_USAGE: f64 = 0.8;
-const RESERVE_FRACTION: f64 = 0.08;
-const MIN_RESERVE_MS: u64 = 300;
 const MIN_TIME_PER_MOVE: u64 = 25;
-const INITIAL_TARGET_FACTOR: f64 = 0.7; // Start with 70% of available time per move
-const MAX_TARGET_FACTOR: f64 = 0.95; // Never use more than 95% of hard limit
-const MIN_TARGET_FACTOR: f64 = 0.3; // Never go below 30% of hard limit
-
 const ONLY_MOVE_TIME_MS: u64 = 100;
-
-// Time adjustment factors based on search behavior
-const BEST_MOVE_STABILITY_BONUS: f64 = 0.8; // -20% time when best move is stable
-const BEST_MOVE_INSTABILITY_PENALTY: f64 = 1.4; // +40% time when best move changes
-const SCORE_DROP_PENALTY: f64 = 1.3; // +30% time on score drop
 
 #[derive(Debug, Clone, Copy)]
 pub enum TimeBudget {
@@ -31,7 +18,12 @@ pub enum TimeBudget {
 }
 
 impl TimeBudget {
-    pub fn new(params: &GoParams, board: &Board, move_overhead_ms: u64) -> Option<Self> {
+    pub fn new(
+        params: &GoParams,
+        board: &Board,
+        move_overhead_ms: u64,
+        config: &EngineConfig,
+    ) -> Option<Self> {
         // UCI movetime: spend exactly this exact amount
         if let Some(move_time) = params.move_time {
             return Some(Self::Exact { millis: move_time });
@@ -56,15 +48,15 @@ impl TimeBudget {
         let opponent_time = get_time_left(params, !side_to_move);
         let moves_to_go = get_moves_to_go(params);
 
-        let moves_left = moves_to_go.unwrap_or(move_margin(board));
+        let moves_left = moves_to_go.unwrap_or(move_margin(board, config));
 
         let reserve = if moves_to_go.is_some() {
             // Skip reserving time when we know how many moves to the next refill.
             0
         } else {
             // Reserve time as safety buffer since we don't know when the game ends.
-            let r = ((time_left as f64) * RESERVE_FRACTION) as u64;
-            r.max(MIN_RESERVE_MS)
+            let r = ((time_left as f64) * (config.time_reserve_percent as f64 / 100.0)) as u64;
+            r.max(config.time_min_reserve_ms)
         };
         let available = time_left
             .saturating_sub(reserve)
@@ -79,12 +71,12 @@ impl TimeBudget {
 
         // Actual time the engine can afford per move (including increment and advantage)
         let base_time = (total_available as f64) / (moves_left as f64);
-        let increment_bonus = (increment as f64) * INCREMENT_USAGE;
+        let increment_bonus = (increment as f64) * (config.time_increment_percent as f64 / 100.0);
         let hard = ((base_time + increment_bonus) as u64)
             .max(MIN_TIME_PER_MOVE)
             .min(time_left.saturating_sub(move_overhead_ms));
 
-        let target = ((hard as f64) * INITIAL_TARGET_FACTOR) as u64;
+        let target = ((hard as f64) * (config.time_target_percent as f64 / 100.0)) as u64;
 
         Some(Self::Managed { target, hard })
     }
@@ -104,27 +96,32 @@ impl TimeBudget {
     }
 
     // Time adjustment based on search behavior (inspired by Stockfish)
-    pub fn adjust_for_search_behavior(&mut self, stats: &TimeControlStats, pv_count: u8) {
+    pub fn adjust_for_search_behavior(
+        &mut self,
+        stats: &TimeControlStats,
+        pv_count: u8,
+        config: &EngineConfig,
+    ) {
         match self {
             TimeBudget::Exact { .. } => {
                 // Do not adjust in exact mode
             }
             TimeBudget::Managed { target, hard } => {
-                if stats.current_depth() < MIN_DEPTH_FOR_ADJUSTMENTS {
+                if stats.current_depth() < config.time_min_adjustment_depth {
                     return;
                 }
 
-                let mut target_factor = INITIAL_TARGET_FACTOR;
+                let mut target_factor = config.time_target_percent as f64 / 100.0;
 
-                if stats.best_move_is_stable() {
-                    target_factor *= BEST_MOVE_STABILITY_BONUS; // -20% time
+                if stats.best_move_is_stable(config.time_stable_move_threshold_percent) {
+                    target_factor *= config.time_stable_move_percent as f64 / 100.0;
                 } else if stats.best_move_changed_recently() {
-                    target_factor *= BEST_MOVE_INSTABILITY_PENALTY; // +40% time
+                    target_factor *= config.time_changed_move_percent as f64 / 100.0;
                 }
 
-                if stats.has_score_drop() {
+                if stats.has_score_drop(config.time_score_drop_threshold) {
                     // Score has dropped, so verify
-                    target_factor *= SCORE_DROP_PENALTY; // +30% time
+                    target_factor *= config.time_score_drop_percent as f64 / 100.0;
                 }
 
                 // TODO: Look into if this is a reasonable approach.
@@ -134,13 +131,17 @@ impl TimeBudget {
                 // Scale aspiration failure threshold by MultiPV count.
                 // With MultiPV=N, we expect roughly N times more failures in simple positions (maybe?),
                 // so we only treat it as complex if failures exceed what's expected.
-                let failure_threshold = 2 * (pv_count as u32);
+                let failure_threshold =
+                    config.time_aspiration_failure_threshold as u32 * (pv_count as u32);
                 if stats.aspiration_failures > failure_threshold {
                     // Position is genuinely complex across multiple PVs, so verify
-                    target_factor *= 1.2; // +20% time
+                    target_factor *= config.time_aspiration_failure_percent as f64 / 100.0;
                 }
 
-                target_factor = target_factor.clamp(MIN_TARGET_FACTOR, MAX_TARGET_FACTOR);
+                target_factor = target_factor.clamp(
+                    config.time_min_target_percent as f64 / 100.0,
+                    config.time_max_target_percent as f64 / 100.0,
+                );
 
                 let new_target = ((*hard as f64) * target_factor) as u64;
                 *target = new_target.max(MIN_TIME_PER_MOVE);
@@ -171,11 +172,12 @@ fn get_moves_to_go(params: &GoParams) -> Option<u64> {
 
 /// Estimates moves remaining based on game phase.
 /// More pieces = earlier in game = more moves expected.
-fn move_margin(board: &Board) -> u64 {
+fn move_margin(board: &Board, config: &EngineConfig) -> u64 {
     const TOTAL_PIECES: f32 = 32.0;
 
     let num_pieces = board.occupied().len() as f32;
     let phase = num_pieces / TOTAL_PIECES;
 
-    (phase * MOVE_MARGIN_START as f32 + (1.0 - phase) * MOVE_MARGIN_END as f32) as u64
+    (phase * config.time_estimated_moves_opening as f32
+        + (1.0 - phase) * config.time_estimated_moves_endgame as f32) as u64
 }

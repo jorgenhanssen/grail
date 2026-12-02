@@ -1,15 +1,12 @@
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use config::EngineConfig;
 use cozy_chess::{Board, Move};
 use uci::commands::GoParams;
 
 use crate::time_control::budget::TimeBudget;
 use crate::time_control::stats::TimeControlStats;
-
-// To predict the duration of the next iteration based on the previous one.
-// Assumes next iteration takes ~2x longer than the previous.
-const NEXT_ITERATION_DURATION_FACTOR: f64 = 2.0;
 
 pub struct SearchController {
     search_start: Instant,
@@ -42,10 +39,11 @@ impl SearchController {
         board: &Board,
         move_overhead_ms: u64,
         clock_start: Arc<OnceLock<Instant>>,
+        config: &EngineConfig,
     ) {
         *self = Self {
             clock_start,
-            time_budget: TimeBudget::new(params, board, move_overhead_ms),
+            time_budget: TimeBudget::new(params, board, move_overhead_ms, config),
             max_depth: params.depth,
             ..Self::default()
         };
@@ -61,7 +59,7 @@ impl SearchController {
             .is_some_and(|start| start.elapsed() >= Duration::from_millis(budget.hard_limit()))
     }
 
-    pub fn should_continue_to_next_depth(&self, next_depth: u8) -> bool {
+    pub fn should_continue_to_next_depth(&self, next_depth: u8, estimate_percent: u16) -> bool {
         // Depth check (if specified)
         if let Some(max_depth) = self.max_depth {
             return next_depth <= max_depth;
@@ -95,7 +93,8 @@ impl SearchController {
                         return false;
                     }
                     // If still under target but estimate that the next iteration would exceed hard, stop early to save time.
-                    if let Some(estimate) = self.estimate_next_iteration_duration() {
+                    if let Some(estimate) = self.estimate_next_iteration_duration(estimate_percent)
+                    {
                         if elapsed.saturating_add(estimate) > budget.hard_limit() {
                             return false;
                         }
@@ -107,11 +106,11 @@ impl SearchController {
         true
     }
 
-    fn estimate_next_iteration_duration(&self) -> Option<u64> {
+    fn estimate_next_iteration_duration(&self, estimate_percent: u16) -> Option<u64> {
         let last_duration = self.last_iteration_duration_ms?;
 
         if last_duration > 0 {
-            return Some(((last_duration as f64) * NEXT_ITERATION_DURATION_FACTOR) as u64);
+            return Some(((last_duration as f64) * (estimate_percent as f64 / 100.0)) as u64);
         }
 
         None
@@ -139,11 +138,12 @@ impl SearchController {
         score: i16,
         best_move: Option<Move>,
         pv_count: u8,
+        config: &EngineConfig,
     ) {
         self.stats.add_iteration(depth, score, best_move);
 
         if let Some(ref mut budget) = self.time_budget {
-            budget.adjust_for_search_behavior(&self.stats, pv_count);
+            budget.adjust_for_search_behavior(&self.stats, pv_count, config);
         }
     }
 
