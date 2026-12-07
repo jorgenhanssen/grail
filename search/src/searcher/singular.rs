@@ -120,7 +120,7 @@ fn singular_extension(
 
     midpoint += overshoot as u32 * config.singular_extension_overshoot_penalty;
 
-    let gap = beta.abs_diff(value) as u32;
+    let gap = beta.abs_diff(value) as u32 + config.singular_extension_gap_bias;
     let centiplies = config.singular_extension_max * gap / (gap + midpoint.max(1));
 
     FracPly::from_centiplies(centiplies as i32)
