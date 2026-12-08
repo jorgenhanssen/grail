@@ -221,9 +221,9 @@ impl Default for EngineConfig {
             futility_depth_multiplier: 100,
 
             rfp_max_depth: 5,
-            rfp_base_margin: 150,
-            rfp_depth_multiplier: 100,
-            rfp_improving_bonus: 50,
+            rfp_base_margin: 136,
+            rfp_depth_multiplier: 99,
+            rfp_improving_bonus: 61,
 
             razor_max_depth: 3,
             razor_base_margin: 512,
