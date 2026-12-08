@@ -1,18 +1,18 @@
 // Move ordering for quiescence search inspired by Black Marlin
 
 use arrayvec::ArrayVec;
-use cozy_chess::Move;
+use cozy_chess::{Move, Piece};
 use utils::piece_value;
 
 use crate::history::CaptureHistory;
 use utils::Node;
 
-use super::utils::{ScoredMove, capture_score, select_highest};
+use super::utils::{ScoredMove, capture_score, promotion_score, select_highest};
 
-pub const MAX_FORCING_MOVES: usize = 32;
+pub const MAX_QS_MOVES: usize = 32;
 
 pub struct QMoveGenerator {
-    forcing_moves: ArrayVec<ScoredMove, MAX_FORCING_MOVES>,
+    moves: ArrayVec<ScoredMove, MAX_QS_MOVES>,
 }
 
 impl QMoveGenerator {
@@ -20,61 +20,67 @@ impl QMoveGenerator {
         if node.in_check() {
             Self::gen_evasions(node)
         } else {
-            Self::gen_captures(node, capture_history)
+            Self::gen_moves(node, capture_history)
         }
     }
 
-    fn gen_captures(node: &Node, capture_history: &CaptureHistory) -> Self {
+    fn gen_moves(node: &Node, capture_history: &CaptureHistory) -> Self {
         let board = node.board();
-        let mut forcing_moves = ArrayVec::new();
         let enemy_pieces = board.colors(!board.side_to_move());
 
-        board.generate_moves(|moves| {
-            let mut captures = moves;
-            captures.to &= enemy_pieces;
+        let mut moves = ArrayVec::new();
+        board.generate_moves(|mut piece_moves| {
+            if piece_moves.piece != Piece::Pawn {
+                // pawns are special since they promote or en-passant.
+                // for everyone else: they need to capture.
+                piece_moves.to &= enemy_pieces;
+            }
 
-            for mov in captures {
-                if forcing_moves.len() >= MAX_FORCING_MOVES {
+            for mov in piece_moves {
+                let score = if node.is_capture(mov) {
+                    capture_score(board, mov, piece_moves.piece, capture_history)
+                } else if mov.promotion == Some(Piece::Queen) {
+                    promotion_score(Piece::Queen)
+                } else {
+                    continue;
+                };
+
+                if moves.try_push(ScoredMove { mov, score }).is_err() {
                     return true;
                 }
-
-                // MVV-LVA + capture history: prefer capturing valuable pieces with cheap ones
-                let score = capture_score(board, mov, moves.piece, capture_history);
-
-                forcing_moves.push(ScoredMove { mov, score });
             }
             false
         });
 
-        Self { forcing_moves }
+        Self { moves }
     }
 
     fn gen_evasions(node: &Node) -> Self {
         let board = node.board();
-        let mut forcing_moves = ArrayVec::new();
 
-        board.generate_moves(|moves| {
+        let mut moves = ArrayVec::new();
+        board.generate_moves(|piece_moves| {
             // Evasion ordering by negated piece value: king (0) first, then
             // cheapest pieces. This prioritizes safe king escapes and risks
             // the least valuable material when blocking or capturing.
-            let score = -piece_value(moves.piece);
+            let score = -piece_value(piece_moves.piece);
 
-            for mov in moves {
-                if forcing_moves.len() >= MAX_FORCING_MOVES {
+            for mov in piece_moves {
+                if moves.len() >= MAX_QS_MOVES {
                     return true;
                 }
 
-                forcing_moves.push(ScoredMove { mov, score });
+                moves.push(ScoredMove { mov, score });
             }
             false
         });
 
-        Self { forcing_moves }
+        Self { moves }
     }
 
     pub fn next(&mut self) -> Option<Move> {
-        if let Some(index) = select_highest(&self.forcing_moves) {
-            let scored_move = self.forcing_moves.swap_remove(index);
+        if let Some(index) = select_highest(&self.moves) {
+            let scored_move = self.moves.swap_remove(index);
             return Some(scored_move.mov);
         }
         None

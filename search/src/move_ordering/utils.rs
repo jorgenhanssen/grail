@@ -1,7 +1,10 @@
 use cozy_chess::{Board, Move, Piece};
-use utils::{captured_piece, piece_value};
+use utils::{PAWN_VALUE, captured_piece, piece_value};
 
 use crate::history::CaptureHistory;
+
+const MATERIAL_GAIN_WEIGHT: i16 = 6;
+const CAPTURE_HISTORY_WEIGHT: i16 = 5;
 
 pub struct ScoredMove {
     pub mov: Move,
@@ -33,10 +36,14 @@ pub fn capture_score(
 
     // Prefer capturing high value with low-value attacker
     // https://www.chessprogramming.org/MVV-LVA
-    let mvv_lva = 6 * piece_value(victim) - piece_value(attacker);
+    let mvv_lva = MATERIAL_GAIN_WEIGHT * piece_value(victim) - piece_value(attacker);
 
-    // Up-scale history to compensate for 6x victim value
-    let hist = 5 * capture_history.get(attacker, mv.to, victim);
+    // Up-scale history to compensate for the weighted victim value
+    let hist = CAPTURE_HISTORY_WEIGHT * capture_history.get(attacker, mv.to, victim);
 
     mvv_lva + hist
+}
+
+pub fn promotion_score(promoted_to: Piece) -> i16 {
+    MATERIAL_GAIN_WEIGHT * (piece_value(promoted_to) - PAWN_VALUE)
 }
