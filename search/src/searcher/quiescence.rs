@@ -1,7 +1,7 @@
 use crate::scores::{MATE_VALUE, SCORE_INF};
 use arrayvec::ArrayVec;
 use cozy_chess::{Board, Color, Move, Piece, Rank};
-use utils::{QUEEN_VALUE, make_move, piece_value};
+use utils::{PAWN_VALUE, QUEEN_VALUE, captured_piece, make_move, piece_value};
 
 use utils::Node;
 
@@ -15,8 +15,8 @@ use crate::{
 use super::{Searcher, pruning::mate_distance_prune};
 
 impl Searcher {
-    /// Quiescence search: continues searching captures until the position is stable enough
-    /// for a reliable static evaluation.
+    /// Quiescence search: continues searching until the position is stable enough
+    /// for a reliable static evaluation (captures, promos).
     ///
     /// <https://www.chessprogramming.org/Quiescence_Search>
     pub fn quiescence_search(&mut self, node: &Node, mut bounds: Bounds, ply: u8) -> i16 {
@@ -135,19 +135,17 @@ impl Searcher {
         let mut moves = QMoveGenerator::new(node, &self.capture_history);
 
         while let Some(mv) = moves.next() {
-            // Per-move delta pruning (skip if capture can't possibly improve alpha)
+            // Per-move delta pruning (skip if the material gain can't improve alpha)
             if can_delta {
-                let captured = board.piece_on(mv.to);
-                if let Some(piece) = captured {
-                    let mut delta = piece_value(piece) + self.config.qs_delta_margin;
-                    if let Some(promotion) = mv.promotion {
-                        delta += piece_value(promotion) - piece_value(Piece::Pawn);
-                    }
-                    if stand_pat + delta < bounds.alpha {
-                        continue;
-                    }
-                } else {
-                    // Not a capture (should not happen with mask, but skip just in case)
+                let mut delta = self.config.qs_delta_margin;
+                if node.is_capture(mv) {
+                    let victim = captured_piece(board, mv).unwrap();
+                    delta += piece_value(victim);
+                }
+                if let Some(promotion) = mv.promotion {
+                    delta += piece_value(promotion) - PAWN_VALUE;
+                }
+                if stand_pat + delta < bounds.alpha {
                     continue;
                 }
             }
