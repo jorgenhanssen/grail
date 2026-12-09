@@ -39,8 +39,11 @@ impl QMoveGenerator {
             for mov in piece_moves {
                 let score = if node.is_capture(mov) {
                     capture_score(board, mov, piece_moves.piece, capture_history)
-                } else if let Some(promotion) = mov.promotion {
-                    promotion_score(promotion)
+                } else if let Some(promo) = mov.promotion {
+                    if !matches!(promo, Piece::Queen | Piece::Knight) {
+                        continue;
+                    }
+                    promotion_score(promo)
                 } else {
                     continue;
                 };
