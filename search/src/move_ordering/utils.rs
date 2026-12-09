@@ -44,6 +44,6 @@ pub fn capture_score(
     mvv_lva + hist
 }
 
-pub fn promotion_score(promoted_to: Piece) -> i16 {
-    MATERIAL_GAIN_WEIGHT * (piece_value(promoted_to) - PAWN_VALUE)
+pub fn promotion_score(promotion: Piece) -> i16 {
+    MATERIAL_GAIN_WEIGHT * (piece_value(promotion) - PAWN_VALUE)
 }
