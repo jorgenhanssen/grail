@@ -13,7 +13,7 @@ impl OpeningSource {
 
         'attempt: loop {
             let mut board = match &self.book {
-                Some(book) => book.random_position(),
+                Some(book) => book.next_position(),
                 None => Board::default(),
             };
 

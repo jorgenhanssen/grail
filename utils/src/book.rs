@@ -1,10 +1,13 @@
 use cozy_chess::Board;
-use rand::RngExt;
+use rand::SeedableRng;
+use rand::rngs::StdRng;
+use rand::seq::SliceRandom;
 use std::error::Error;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::str::FromStr;
+use std::sync::Mutex;
 
 // EPD has at least 4 fields: board, side, castling, en passant
 const EPD_MIN_FIELDS: usize = 4;
@@ -16,6 +19,7 @@ const DEFAULT_FULLMOVE: u16 = 1;
 /// Provides balanced, known opening positions to start self-play from.
 pub struct Book {
     positions: Vec<Board>,
+    cursor: Mutex<usize>,
 }
 
 impl Book {
@@ -38,13 +42,24 @@ impl Book {
 
         log::info!("Loaded {} positions from opening book", positions.len());
 
-        Ok(Self { positions })
+        Ok(Self {
+            positions,
+            cursor: Mutex::new(0),
+        })
     }
 
-    pub fn random_position(&self) -> Board {
-        let mut rng = rand::rng();
-        let index = rng.random_range(0..self.positions.len());
-        self.positions[index].clone()
+    pub fn randomize(&mut self, seed: u64) {
+        self.positions.shuffle(&mut StdRng::seed_from_u64(seed));
+        *self.cursor.get_mut().unwrap() = 0;
+    }
+
+    pub fn next_position(&self) -> Board {
+        let mut cursor = self.cursor.lock().unwrap();
+        let position = self.positions[*cursor].clone();
+
+        *cursor = (*cursor + 1) % self.positions.len();
+
+        position
     }
 }
 

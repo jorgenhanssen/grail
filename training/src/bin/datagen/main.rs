@@ -40,7 +40,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let threads = args.threads.unwrap_or_else(num_cpus::get);
     let book = match &args.book {
-        Some(path) => Some(Book::load(path)?),
+        Some(path) => {
+            let mut book = Book::load(path)?;
+            book.randomize(rand::random());
+            Some(book)
+        }
         None => None,
     };
     let opening = OpeningSource {

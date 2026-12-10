@@ -26,7 +26,8 @@ fn main() -> Result<(), String> {
 
     let stop = abort_listener()?;
 
-    let book = Book::load(&args.book).unwrap();
+    let mut book = Book::load(&args.book).unwrap();
+    book.randomize(rand::random());
     let search_mode = args.search_mode();
     let workers = args.workers.unwrap_or_else(|| match search_mode {
         SearchMode::Nodes { .. } => num_cpus::get() as u64,

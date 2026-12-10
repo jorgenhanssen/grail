@@ -88,6 +88,7 @@ The project includes a `Makefile` for convenience:
 - **`make train`**: Builds the NNUE trainer with CUDA if `nvcc` is available.
 - **`make tuner`**: Builds the SPSA tuner.
 - **`make tuner-pgo`**: Builds the SPSA tuner with PGO.
+- **`make bench`**: Builds the tool for benchmarking search on sampled openings.
 - **`make profile`**: Profiles the built-in benchmark with [`samply`](https://github.com/mstange/samply).
 - **`make clean`**: Remove the build directory.
 

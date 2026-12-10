@@ -8,6 +8,9 @@ license = { workspace = true }
 repository = { workspace = true }
 
 [dependencies]
+uci = { path = "../uci" }
+
+clap = { workspace = true }
 cozy-chess = { workspace = true }
 log = { workspace = true }
 rand = { workspace = true }

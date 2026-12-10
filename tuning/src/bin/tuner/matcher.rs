@@ -99,7 +99,7 @@ impl Matcher {
             let mut b = Engine::new(config_b, self.evaluator.clone());
 
             while (next.fetch_add(1, Ordering::Relaxed) as u64) < self.pairs {
-                let opening = book.random_position();
+                let opening = book.next_position();
 
                 // A as white
                 let mut game = Game::new(opening.clone(), self.game);
