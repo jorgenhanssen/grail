@@ -2,7 +2,7 @@ SHELL = /bin/bash
 
 .ONESHELL:
 
-.PHONY: grail grail-pgo datagen datagen-pgo train clean profile tuner tuner-pgo dataset-stats
+.PHONY: grail grail-pgo datagen datagen-pgo train clean profile tuner tuner-pgo dataset-stats bench
 
 # Default to native optimization for local development.
 RUSTFLAGS = -C target-cpu=native
@@ -39,6 +39,9 @@ tuner:
 tuner-pgo:
 	RUSTFLAGS="$(RUSTFLAGS)" bash scripts/pgo.sh "-p tuning --bin tuner" \
 		"./target/release/tuner --params tuning/params.example.toml --book books/UHO_Lichess_4852_v1.epd --pairs 5 --iterations 3 --workers 1"
+
+bench:
+	RUSTFLAGS="$(RUSTFLAGS)" cargo build --release -p utils --bin bench
 
 profile:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo build --profile profiling -p grail --bin grail

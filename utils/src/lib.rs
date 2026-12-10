@@ -1,8 +1,10 @@
 mod attacks;
+pub mod bench;
 pub mod bitset;
 pub mod board_metrics;
 mod book;
 mod checks;
+mod engine_runner;
 mod eval;
 mod material;
 mod math;
@@ -16,6 +18,7 @@ mod zobrist;
 pub use attacks::{get_attackers_to, get_discovered_attacks, get_queen_moves};
 pub use book::Book;
 pub use checks::{CheckChecker, gives_check, has_check};
+pub use engine_runner::ExternalEngineRunner;
 pub use eval::flip_eval_perspective;
 pub use material::{
     BISHOP_VALUE, KNIGHT_VALUE, MAJOR_PIECES, MINOR_PIECES, NON_PAWN_PIECES, PAWN_PIECES,
