@@ -214,7 +214,7 @@ impl Default for EngineConfig {
             lmp_max_depth: 8,
             lmp_base_moves: 2,
             lmp_depth_multiplier: 2,
-            lmp_improving_reduction: 85,
+            lmp_improving_reduction: 79,
 
             futility_max_depth: 10,
             futility_base_margin: 150,
