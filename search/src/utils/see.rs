@@ -1,12 +1,10 @@
-use cozy_chess::{Board, Move, Piece, Square};
-use utils::{get_attackers_to, get_discovered_attacks, piece_value};
+use cozy_chess::{Board, Move, Piece, Square, get_between_rays, get_bishop_rays, get_rook_rays};
+use utils::{get_attackers_to, get_discovered_attacks, is_en_passant, piece_value};
 
 /// Static Exchange Evaluation with a threshold comparison: returns true when
 /// the SEE value at the destination square is >= threshold. The negamax swap
 /// loop never plays any actual moves, just shuffles bitboards around.
 ///
-/// Closely follows PlentyChess's SEE, which is itself a port of Stockfish's
-/// see_ge. Also I don't bother with pin handling.
 /// <https://www.chessprogramming.org/Static_Exchange_Evaluation>
 /// <https://github.com/official-stockfish/Stockfish/blob/master/src/position.cpp>
 /// <https://github.com/Yoshie2000/PlentyChess/blob/main/src/evaluation.cpp>
@@ -15,7 +13,12 @@ pub fn see(board: &Board, mv: Move, threshold: i16) -> bool {
     let to = mv.to;
 
     // Initial gain: value of victim - threshold
-    let mut gain = board.piece_on(to).map(piece_value).unwrap_or(0) - threshold;
+    let en_passant = is_en_passant(board, mv);
+    let mut gain = if en_passant {
+        piece_value(Piece::Pawn)
+    } else {
+        board.piece_on(to).map(piece_value).unwrap_or(0)
+    } - threshold;
 
     // Account for promotion delta
     if let Some(promo) = mv.promotion {
@@ -41,6 +44,9 @@ pub fn see(board: &Board, mv: Move, threshold: i16) -> bool {
     let mut occupied = board.occupied();
     occupied ^= from.bitboard();
     occupied |= to.bitboard();
+    if en_passant {
+        occupied ^= Square::new(to.file(), from.rank()).bitboard();
+    }
 
     // Calculate all attackers to the target square
     let mut attackers = get_attackers_to(board, to, occupied);
@@ -54,7 +60,27 @@ pub fn see(board: &Board, mv: Move, threshold: i16) -> bool {
         // Filter out pieces that have already captured
         attackers &= occupied;
 
-        let my_attackers = attackers & board.colors(stm);
+        let mut my_attackers = attackers & board.colors(stm);
+        if my_attackers.is_empty() {
+            break;
+        }
+
+        let king = board.king(stm);
+        let straight = get_rook_rays(king);
+        let diagonal = get_bishop_rays(king);
+        let sliders = (straight & rooks_queens) | (diagonal & bishops_queens);
+        for slider in sliders & board.colors(!stm) & occupied & !to.bitboard() {
+            let blockers = get_between_rays(king, slider) & occupied;
+            if blockers.is_empty() {
+                // Only the king can recapture on the target and escape a discovered check.
+                my_attackers &= king.bitboard();
+                break;
+            }
+            // The target stays occupied, so taking along the pin line is fine.
+            if blockers.len() == 1 {
+                my_attackers &= !blockers;
+            }
+        }
         if my_attackers.is_empty() {
             break;
         }
