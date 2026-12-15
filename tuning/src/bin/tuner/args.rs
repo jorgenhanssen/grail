@@ -1,20 +1,30 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 
 use crate::game::SearchMode;
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum Sampling {
+    Uniform,
+    Gaussian,
+}
 
 #[derive(Parser, Debug)]
 #[command(name = "Grail Tuner")]
 #[command(author = "Jørgen Hanssen")]
-#[command(about = "SPSA tuning for Grail")]
+#[command(about = "Tune Grail's search parameters")]
 pub struct Args {
     /// Path to config parameter file.
     #[arg(long, value_name = "TOML")]
     pub params: PathBuf,
 
-    /// Game pairs per iteration.
+    /// How to sample values within each parameter's range.
+    #[arg(long, value_enum, default_value = "uniform")]
+    pub sampling: Sampling,
+
+    /// Samples per iteration. Each plays both colors against the current settings.
     #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u64).range(1..))]
     pub pairs: u64,
 
@@ -26,7 +36,7 @@ pub struct Args {
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
     pub time: Option<u32>,
 
-    /// Stop after this many SPSA iterations. Runs until Ctrl+C if not provided.
+    /// Stop after this many iterations. Runs until Ctrl+C if not provided.
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
     pub iterations: Option<u64>,
 

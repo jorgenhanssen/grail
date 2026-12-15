@@ -1,6 +1,6 @@
 [package]
 name = "tuning"
-description = "SPSA tuning for Grail"
+description = "Search parameter tuning for Grail"
 version = { workspace = true }
 authors = { workspace = true }
 edition = { workspace = true }
