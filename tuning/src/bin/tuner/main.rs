@@ -1,6 +1,5 @@
 mod args;
 mod game;
-mod gradient;
 mod matcher;
 mod params;
 mod plot;
@@ -11,9 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use args::Args;
 use clap::Parser;
-use config::EngineConfig;
 use game::{GameConfig, SearchMode};
-use gradient::Gradient;
 use matcher::Matcher;
 use params::Parameters;
 use utils::Book;
@@ -37,7 +34,6 @@ fn main() -> Result<(), String> {
 
     let matcher = Matcher::new(
         workers,
-        args.pairs,
         GameConfig {
             search_mode,
             max_plies: args.max_plies,
@@ -56,27 +52,27 @@ fn main() -> Result<(), String> {
         if args.iterations.is_some_and(|max| iterations >= max) {
             break;
         }
+
         iterations += 1;
 
-        let grad = Gradient::random(&params);
-        let a = params.apply(&grad);
-        let b = params.apply(&-&grad);
+        let current = params.to_config();
 
-        print_pair(&params, &a, &b);
+        let mut samples = Vec::new();
+        for _ in 0..args.pairs {
+            samples.push(params.sample(args.sampling));
+        }
 
-        let score = matcher.run_match(
-            &a.to_config(EngineConfig::default()),
-            &b.to_config(EngineConfig::default()),
-            &book,
-        );
+        matcher.run_batch(&mut samples, &current, &book);
 
-        params.update(&grad, &score, args.gain);
+        params.update(&samples, args.gain);
+        print_changes(history.last().unwrap(), &params, false);
+
         history.push(params.clone());
-
         plot::save_png(&history);
     }
 
-    print_summary(&history, iterations);
+    println!("\nDone after {iterations} iterations");
+    print_changes(&history[0], &params, true);
 
     Ok(())
 }
@@ -100,28 +96,16 @@ fn abort_listener() -> Result<Arc<AtomicBool>, String> {
     Ok(stop)
 }
 
-fn print_pair(params: &Parameters, a: &Parameters, b: &Parameters) {
-    for param in params.iter() {
-        println!(
-            "{}: {:.3} ({} vs {})",
-            param.name,
-            param.value,
-            a.get(&param.name).value.round() as i64,
-            b.get(&param.name).value.round() as i64,
-        );
-    }
-}
-
-fn print_summary(history: &[Parameters], iterations: u64) {
-    println!("\nDone after {iterations} iterations");
-
-    let initial = &history[0];
-    let params = history.last().unwrap();
-
-    for param in params.iter() {
-        let start = initial.get(&param.name).value;
-        let end = param.value;
+fn print_changes(previous: &Parameters, current: &Parameters, summary: bool) {
+    for (before, after) in previous.iter().zip(current.iter()) {
+        let start = before.value;
+        let end = after.value;
         let delta = end - start;
-        println!("{}: {start:.0} -> {end:.0} ({delta:+.3})", param.name);
+
+        if summary {
+            println!("{}: {start:.0} -> {end:.0} ({delta:+.3})", after.name);
+        } else {
+            println!("{}: {start:.3} -> {end:.3} ({delta:+.3})", after.name);
+        }
     }
 }

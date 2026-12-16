@@ -1,6 +1,5 @@
 use std::fmt;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use config::EngineConfig;
 use cozy_chess::Color;
@@ -9,9 +8,10 @@ use search::Engine;
 use utils::Book;
 
 use crate::game::{Game, GameConfig, Outcome};
+use crate::params::Sample;
 use crate::progress::MatchProgress;
 
-/// Match result from engine A's point of view.
+/// Match result from the candidate's point of view.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Score {
     pub wins: usize,
@@ -54,38 +54,31 @@ impl fmt::Display for Score {
     }
 }
 
-/// Runs paired games between two engine configurations.
+/// Plays each sample as white and black on the same opening.
 pub struct Matcher {
     workers: u64,
-    pairs: u64,
     game: GameConfig,
     evaluator: nnue::Evaluator,
 }
 
 impl Matcher {
-    pub fn new(workers: u64, pairs: u64, game: GameConfig) -> Self {
+    pub fn new(workers: u64, game: GameConfig) -> Self {
         let bytes = std::fs::read(nnue::MODEL_PATH).expect("Failed to read NNUE model");
         let evaluator =
             nnue::Evaluator::from_safetensors(&bytes).expect("Failed to load NNUE model");
 
         Self {
             workers,
-            pairs,
             game,
             evaluator,
         }
     }
 
-    pub fn run_match(
-        &self,
-        config_a: &EngineConfig,
-        config_b: &EngineConfig,
-        book: &Book,
-    ) -> Score {
-        let workers = self.workers.min(self.pairs) as usize;
-        let next = AtomicUsize::new(0);
+    pub fn run_batch(&self, samples: &mut [Sample], current: &EngineConfig, book: &Book) {
+        let workers = (self.workers as usize).min(samples.len());
+        let progress = MatchProgress::new(samples.len() * 2);
+        let pending = Mutex::new(samples.iter_mut());
         let score = Mutex::new(Score::default());
-        let progress = MatchProgress::new(self.pairs as usize * 2);
 
         let pool = ThreadPoolBuilder::new()
             .num_threads(workers)
@@ -93,26 +86,35 @@ impl Matcher {
             .expect("failed to build match thread pool");
 
         // Runs the following scope once for each thread in the pool.
-        // This is nice so we only set up engines a and b once per thread per match.
+        // This is nice so we only set up both engines once per thread per batch.
         pool.broadcast(|_| {
-            let mut a = Engine::new(config_a, self.evaluator.clone());
-            let mut b = Engine::new(config_b, self.evaluator.clone());
+            let mut candidate = Engine::new(current, self.evaluator.clone());
+            let mut baseline = Engine::new(current, self.evaluator.clone());
 
-            while (next.fetch_add(1, Ordering::Relaxed) as u64) < self.pairs {
+            loop {
+                let Some(sample) = pending.lock().unwrap().next() else {
+                    break;
+                };
+
+                candidate.configure(&sample.config);
                 let opening = book.next_position();
 
-                // A as white
+                // Candidate as white
                 let mut game = Game::new(opening.clone(), self.game);
-                let outcome = game.start(&mut a, &mut b);
+                let outcome = game.start(&mut candidate, &mut baseline);
+                sample.score.record(outcome, Color::White);
+
                 {
                     let mut score = score.lock().unwrap();
                     score.record(outcome, Color::White);
                     progress.update(&score);
                 }
 
-                // A as black
+                // Candidate as black
                 let mut game = Game::new(opening, self.game);
-                let outcome = game.start(&mut b, &mut a);
+                let outcome = game.start(&mut baseline, &mut candidate);
+                sample.score.record(outcome, Color::Black);
+
                 {
                     let mut score = score.lock().unwrap();
                     score.record(outcome, Color::Black);
@@ -123,7 +125,5 @@ impl Matcher {
 
         let score = score.into_inner().unwrap();
         progress.finish(&score);
-
-        score
     }
 }

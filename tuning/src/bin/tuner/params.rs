@@ -1,16 +1,17 @@
 use std::path::Path;
 
 use config::EngineConfig;
+use rand::RngExt;
 use serde::Deserialize;
 
-use crate::gradient::Gradient;
+use crate::args::Sampling;
 use crate::matcher::Score;
 
 /// The tunable specification for a single parameter.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Tunable {
-    /// How much the parameter is nudged per gradient.
-    pub step: i64,
+    /// How far from the current value we can sample.
+    pub range: i64,
 
     /// The minimum value the parameter can be nudged to.
     pub min: i64,
@@ -21,11 +22,11 @@ pub struct Tunable {
 
 impl Tunable {
     fn validate(&self, value: f64) -> Result<(), String> {
-        if self.step <= 0 {
-            return Err("step must be > 0".into());
+        if self.range <= 0 {
+            return Err("range must be > 0".into());
         }
-        if self.min > self.max {
-            return Err(format!("min ({}) must be <= max ({})", self.min, self.max));
+        if self.min >= self.max {
+            return Err(format!("min ({}) must be < max ({})", self.min, self.max));
         }
         if !(self.min as f64..=self.max as f64).contains(&value) {
             return Err(format!(
@@ -35,9 +36,19 @@ impl Tunable {
         }
         Ok(())
     }
+
+    fn sample_value(&self, current: i64, sampling: Sampling) -> i64 {
+        let min = (current - self.range).max(self.min);
+        let max = (current + self.range).min(self.max);
+
+        match sampling {
+            Sampling::Uniform => rand::random_range(min..=max),
+            Sampling::Gaussian => gaussian_range(min, max, current, self.range),
+        }
+    }
 }
 
-/// A tunable parameter with its current SPSA value.
+/// A tunable parameter with its current value.
 #[derive(Debug, Clone)]
 pub struct Param {
     pub name: String,
@@ -46,12 +57,27 @@ pub struct Param {
 }
 
 impl Param {
+    fn rounded_value(&self) -> i64 {
+        self.value.round() as i64
+    }
+
     fn clamp(&self, value: f64) -> f64 {
         value.clamp(self.tuning.min as f64, self.tuning.max as f64)
     }
 }
 
-/// SPSA tunable parameters
+/// A config we play against the current settings on one opening.
+pub struct Sample {
+    pub config: EngineConfig,
+
+    /// Score over both games.
+    pub score: Score,
+
+    /// How much we changed each parameter.
+    deltas: Vec<f64>,
+}
+
+/// Tunable parameters
 #[derive(Clone)]
 pub struct Parameters {
     params: Vec<Param>,
@@ -101,44 +127,72 @@ impl Parameters {
         self.params.iter()
     }
 
-    pub fn get(&self, name: &str) -> &Param {
-        self.params.iter().find(|p| p.name == name).unwrap()
-    }
-
-    pub fn to_config(&self, config: EngineConfig) -> EngineConfig {
-        let mut json = serde_json::to_value(config).unwrap();
+    pub fn to_config(&self) -> EngineConfig {
+        let mut config = serde_json::to_value(EngineConfig::default()).unwrap();
 
         for param in &self.params {
-            json[param.name.as_str()] = (param.value.round() as i64).into();
+            config[&param.name] = param.rounded_value().into();
         }
 
-        serde_json::from_value(json).unwrap()
+        serde_json::from_value(config).unwrap()
     }
 
-    /// Apply a gradient and return a new candidate parameter set.
-    pub fn apply(&self, gradient: &Gradient) -> Self {
-        let mut params = self.params.clone();
+    pub fn sample(&self, sampling: Sampling) -> Sample {
+        let mut config = serde_json::to_value(EngineConfig::default()).unwrap();
+        let mut deltas = Vec::with_capacity(self.params.len());
 
-        for param in &mut params {
-            let delta = gradient.deltas[&param.name];
-            param.value = param.clamp(param.value + delta as f64);
+        loop {
+            deltas.clear();
+
+            for param in &self.params {
+                let current = param.rounded_value();
+                let value = param.tuning.sample_value(current, sampling);
+
+                config[&param.name] = value.into();
+                deltas.push((value - current) as f64);
+            }
+
+            // No point playing the same config against itself.
+            if deltas.iter().any(|&delta| delta != 0.0) {
+                break;
+            }
         }
 
-        Self { params }
+        Sample {
+            config: serde_json::from_value(config).unwrap(),
+            score: Score::default(),
+            deltas,
+        }
     }
 
-    /// SPSA update from a match score.
-    ///
-    /// In https://www.chessprogramming.org/SPSA we trust!
-    /// Tweaks:
-    /// - Scaled by step size so that nudges are roughly proportional to step size.
-    pub fn update(&mut self, grad: &Gradient, score: &Score, gain: f64) {
-        let result = (score.wins as f64 - score.losses as f64) / score.played() as f64;
+    /// Nudge the parameters once we've played all the samples.
+    pub fn update(&mut self, samples: &[Sample], gain: f64) {
+        for (i, param) in self.params.iter_mut().enumerate() {
+            let mut direction = 0.0;
+            for sample in samples {
+                // A 1-1 score shouldn't move the parameters.
+                let result = sample.score.points() - 1.0;
+                direction += result * sample.deltas[i];
+            }
 
-        for param in &mut self.params {
-            let delta = grad.deltas[&param.name];
-            let next = param.value + gain * result * (delta as f64);
-            param.value = param.clamp(next);
+            let change = gain * direction / samples.len() as f64;
+            param.value = param.clamp(param.value + change);
+        }
+    }
+}
+
+fn gaussian_range(min: i64, max: i64, current: i64, range: i64) -> i64 {
+    let mut rng = rand::rng();
+    let sigma = range as f64 / 2.0;
+
+    // The further we get from the current value, the more likely we are to try again.
+    loop {
+        let value = rng.random_range(min..=max);
+        let distance = (value - current) as f64 / sigma;
+        let chance = (-0.5 * distance * distance).exp();
+
+        if rng.random_bool(chance) {
+            return value;
         }
     }
 }
